@@ -31,9 +31,24 @@ import tempfile
 import datetime as dt
 
 import numpy as np
-import cv2
 from PIL import Image, ExifTags
 import streamlit as st
+
+# ------------------------------------------------------------------------------------
+# cv2 is required for image/video analysis. On some minimal cloud images it can fail
+# to import (missing system libs like libGL.so.1) or import in a broken/partial state.
+# Guard it so the app still boots and shows a clear diagnostic instead of crashing.
+# ------------------------------------------------------------------------------------
+CV2_OK = True
+CV2_IMPORT_ERROR = None
+try:
+    import cv2
+    # touch the attributes we actually need to catch partial/broken installs early
+    _ = cv2.data.haarcascades
+    _ = cv2.CascadeClassifier
+except Exception as e:
+    CV2_OK = False
+    CV2_IMPORT_ERROR = f"{type(e).__name__}: {e}"
 
 # ------------------------------------------------------------------------------------
 # Optional heavy imports guarded so the app degrades gracefully if something's missing
@@ -210,8 +225,12 @@ def analyze_image(pil_img):
 # VIDEO FORENSICS
 # ======================================================================================
 
-_face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-_eye_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye.xml")
+if CV2_OK:
+    _face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    _eye_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye.xml")
+else:
+    _face_cascade = None
+    _eye_cascade = None
 
 
 def analyze_video(path, max_frames=300, progress_cb=None):
@@ -537,7 +556,19 @@ with tab_image:
     st.subheader("Image & Document Forensics")
     st.write("Detects GAN/diffusion frequency artifacts, recompression inconsistencies (ELA), "
              "abnormal noise texture, and metadata red flags.")
-    img_file = st.file_uploader("Upload an image (JPG/PNG)", type=["jpg", "jpeg", "png"], key="img_up")
+
+    if not CV2_OK:
+        st.error(
+            "OpenCV (cv2) failed to load in this environment, so image analysis is unavailable.\n\n"
+            f"Underlying error: `{CV2_IMPORT_ERROR}`\n\n"
+            "**Fix:** add a `packages.txt` file (next to `requirements.txt`) containing:\n"
+            "```\nlibgl1\nlibglib2.0-0\nlibsm6\nlibxext6\nlibxrender1\nffmpeg\n```\n"
+            "then reboot the app. This installs system libraries `opencv-python-headless` needs "
+            "that aren't present on minimal cloud images by default."
+        )
+        img_file = None
+    else:
+        img_file = st.file_uploader("Upload an image (JPG/PNG)", type=["jpg", "jpeg", "png"], key="img_up")
 
     if img_file is not None:
         raw = img_file.getvalue()
@@ -616,7 +647,18 @@ with tab_video:
     st.subheader("Video Deepfake Screening")
     st.write("Analyzes facial temporal consistency, blink-rate proxy, and luminance flicker "
              "across sampled frames (up to 300 frames for performance).")
-    vid_file = st.file_uploader("Upload a video (MP4/MOV/AVI)", type=["mp4", "mov", "avi", "mkv"], key="vid_up")
+
+    if not CV2_OK:
+        st.error(
+            "OpenCV (cv2) failed to load in this environment, so video analysis is unavailable.\n\n"
+            f"Underlying error: `{CV2_IMPORT_ERROR}`\n\n"
+            "**Fix:** add a `packages.txt` file (next to `requirements.txt`) containing:\n"
+            "```\nlibgl1\nlibglib2.0-0\nlibsm6\nlibxext6\nlibxrender1\nffmpeg\n```\n"
+            "then reboot the app."
+        )
+        vid_file = None
+    else:
+        vid_file = st.file_uploader("Upload a video (MP4/MOV/AVI)", type=["mp4", "mov", "avi", "mkv"], key="vid_up")
 
     if vid_file is not None:
         raw = vid_file.getvalue()
