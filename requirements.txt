@@ -1,6 +1,6 @@
 streamlit
 numpy
-opencv-python-headless
+opencv-python-headless>=4.8,<5.0
 Pillow
 librosa
 matplotlib
